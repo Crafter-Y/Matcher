@@ -521,6 +521,17 @@ public class Matcher {
 		return !matches.isEmpty();
 	}
 
+	/**
+	 * Runs one round of class matching by name order, for inputs whose obfuscated class names keep their order between
+	 * versions, as R8 assigns them. Matched classes that keep the order anchor segments of unmatched classes, and each
+	 * segment is aligned in order with classifier scores of at least {@code minScore}.
+	 *
+	 * <p>Callers repeat it, together with member matching, until it returns false.
+	 */
+	public boolean autoMatchOrderedClasses(ClassifierLevel level, double minScore, DoubleConsumer progressReceiver) {
+		return new OrderedClassMatching(this).run(level, minScore, progressReceiver);
+	}
+
 	public static <T, C> void runInParallel(List<T> workSet, Consumer<T> worker, DoubleConsumer progressReceiver) {
 		if (workSet.isEmpty()) return;
 
