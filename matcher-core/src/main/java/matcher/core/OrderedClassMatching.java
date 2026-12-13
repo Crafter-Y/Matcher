@@ -24,15 +24,21 @@ import matcher.model.type.MethodInstance;
 import matcher.model.type.MethodVarInstance;
 
 final class OrderedClassMatching {
-	private static final Pattern ORDERED_NAME = Pattern.compile("[a-z]+");
-	private static final int MAX_ORDERED_NAME_LENGTH = 13;
+	private static final Pattern ORDERED_NAME = Pattern.compile("([a-z]+)(?:_(\\d+))?");
+	/** Longest name ordered; longer names would overflow the key. */
+	private static final int MAX_ORDERED_NAME_LENGTH = 11;
+	/**
+	 * Key steps per name step: a class split out of one R8 merged into another ({@code <name>_<class id>}, as named-jar's
+	 * unbag transform names them) sorts right after that class, by its class id.
+	 */
+	private static final long KEY_SCALE = 64;
 	private static final int FINGERPRINT_ACCESS = Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT | Opcodes.ACC_ENUM | Opcodes.ACC_ANNOTATION | Opcodes.ACC_RECORD;
 	private static final int MIN_FINGERPRINT_MEMBERS = 3;
-	private static final long SHIFT_TOLERANCE = 2;
+	private static final long SHIFT_TOLERANCE = 2 * KEY_SCALE;
 	private static final int MAX_SEGMENT_PAIRS = 10_000;
 	private static final double WEAK_PROPOSAL_BONUS = 0.05;
 	private static final double SEGMENT_MARGIN = 0.085;
-	private static final long NEAR_DISTANCE = 256;
+	private static final long NEAR_DISTANCE = 256 * KEY_SCALE;
 	private static final double ANCHOR_PROGRESS_SHARE = 0.1;
 
 	private final Matcher matcher;
@@ -147,16 +153,24 @@ final class OrderedClassMatching {
 		if (!cls.isReal() || !cls.isNameObfuscated() || cls.isArray()) return -1;
 
 		String name = cls.getName();
-		String simpleName = name.substring(name.lastIndexOf('/') + 1);
-		if (simpleName.length() > MAX_ORDERED_NAME_LENGTH || !ORDERED_NAME.matcher(simpleName).matches()) return -1;
+		java.util.regex.Matcher parts = ORDERED_NAME.matcher(name.substring(name.lastIndexOf('/') + 1));
+		if (!parts.matches()) return -1;
+
+		String ordered = parts.group(1);
+		if (ordered.length() > MAX_ORDERED_NAME_LENGTH) return -1;
 
 		long ret = 0;
 
-		for (int i = 0; i < simpleName.length(); i++) {
-			ret = ret * 26 + (simpleName.charAt(i) - 'a' + 1);
+		for (int i = 0; i < ordered.length(); i++) {
+			ret = ret * 26 + (ordered.charAt(i) - 'a' + 1);
 		}
 
-		return ret;
+		ret *= KEY_SCALE;
+		if (parts.group(2) == null) return ret;
+
+		int classId = parts.group(2).length() > 9 ? Integer.MAX_VALUE : Integer.parseInt(parts.group(2));
+
+		return ret + 1 + Math.min(classId, KEY_SCALE - 2);
 	}
 
 	private static String packageName(ClassInstance cls) {
